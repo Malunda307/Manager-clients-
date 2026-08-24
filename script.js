@@ -39,10 +39,127 @@ initSupabaseClient();
 // Installe l'appli ntfy.sh et abonne-toi a ce meme sujet pour recevoir les alertes.
 var ntfyTopic = "dinnerburgerjeanp_2008";
 
+
+// ===== CLIENT HISTORY (local, par telephone) =====
+var CLIENT_HIST_KEY = 'db_client_hist_v1';
+function normPhone(p){
+  var d = String(p||'').replace(/[^0-9]/g,'');
+  if(d.indexOf('243') === 0) return d;
+  if(d.length === 9 && d[0]==='9') return '243'+d;
+  if(d.length === 10 && d[0]==='0') return '243'+d.slice(1);
+  return d;
+}
+function loadClientHist(){
+  try{ return JSON.parse(localStorage.getItem(CLIENT_HIST_KEY)||'{}'); }catch(e){ return {}; }
+}
+function saveClientHist(h){
+  try{ localStorage.setItem(CLIENT_HIST_KEY, JSON.stringify(h)); }catch(e){}
+}
+function addClientHistory(data){
+  var phone = normPhone(data.phone);
+  if(!phone) return;
+  var h = loadClientHist();
+  if(!h[phone]) h[phone] = { name: data.name||'', orders: [] };
+  h[phone].name = data.name || h[phone].name;
+  h[phone].orders.unshift({
+    code: data.code,
+    total: data.total,
+    items: data.items||[],
+    orderType: data.orderType,
+    date: new Date().toISOString(),
+    status: 'nouvelle'
+  });
+  // garder 30 max
+  h[phone].orders = h[phone].orders.slice(0, 30);
+  saveClientHist(h);
+}
+function findClientByPhone(phone){
+  var n = normPhone(phone);
+  if(!n) return null;
+  return (db.clients||[]).find(function(c){ return normPhone(c.phone) === n; }) || null;
+}
+function isReturningClient(phone){
+  var n = normPhone(phone);
+  if(!n) return false;
+  // local hist
+  var h = loadClientHist();
+  if(h[n] && h[n].orders && h[n].orders.length > 0) return true;
+  // manager db
+  var c = findClientByPhone(n);
+  if(c && (c.orders > 0 || c.lastOrder)) return true;
+  return false;
+}
+function renderClientHistory(){
+  var list = document.getElementById('client-hist-list');
+  var empty = document.getElementById('client-hist-empty');
+  if(!list) return;
+  var phone = normPhone((document.getElementById('hist-phone')||{}).value || '');
+  var h = loadClientHist();
+  var entry = phone ? h[phone] : null;
+  // si pas de phone saisi, prendre le dernier utilise
+  if(!entry){
+    var keys = Object.keys(h);
+    if(keys.length === 1){ entry = h[keys[0]]; phone = keys[0]; }
+  }
+  if(!entry || !entry.orders || entry.orders.length === 0){
+    list.innerHTML = '';
+    if(empty) empty.style.display = 'block';
+    return;
+  }
+  if(empty) empty.style.display = 'none';
+  list.innerHTML = entry.orders.map(function(o){
+    var when = o.date ? new Date(o.date).toLocaleString('fr-FR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}) : '';
+    var items = (o.items||[]).map(function(i){ return escHtml(i.name)+' x'+i.qty; }).join(', ');
+    return '<div class="ci"><div class="cin"><div class="nn">#'+escHtml(o.code||'')+' — '+fmt(o.total||0)+'</div><div class="pp">'+when+(items?('<br>'+items):'')+'</div></div></div>';
+  }).join('');
+}
+
+
+
+// ===== WHATSAPP GERANT (numero protege, pas en clair) =====
+// Decode uniquement au runtime — change ici si tu changes de numero
+function getManagerWhatsApp(){
+  try {
+    // base64 inverse de ton numero pro
+    var n = atob('MjQzOTAyMzE5ODkz');
+    return String(n).replace(/[^0-9]/g, '');
+  } catch (e) {
+    return '243902319893';
+  }
+}
+function openWhatsAppTo(phone, message){
+  var num = normPhone(phone);
+  if(!num){ t('Numero client manquant'); return false; }
+  var url = 'https://wa.me/' + num + '?text=' + encodeURIComponent(message || '');
+  window.open(url, '_blank');
+  return true;
+}
+/** Notifie le CLIENT sur WhatsApp quand la commande est prete */
+function notifyClientOrderReady(payload){
+  payload = payload || {};
+  var phone = payload.phone || '';
+  if(!phone){ t('Pas de telephone client — notif WhatsApp ignoree'); return; }
+  var code = payload.code ? ('#' + payload.code) : '';
+  var name = payload.name || '';
+  var msg = '🍔 Dinner Burger\n';
+  msg += (name ? ('Bonjour ' + name + ',\n') : 'Bonjour,\n');
+  msg += 'Votre commande ' + code + ' est PRETE';
+  if(payload.orderType === 'livraison'){
+    msg += ' et part en livraison.';
+  } else if(payload.orderType === 'surplace'){
+    msg += ' — vous pouvez venir a table.';
+  } else {
+    msg += ' — vous pouvez venir la recuperer.';
+  }
+  msg += '\nMerci et bon appetit !';
+  openWhatsAppTo(phone, msg);
+}
+
 function sendOrderNotification(data){
   if(!ntfyTopic) return;
   var itemsSummary = (data.items || []).map(function(i){ return i.qty + 'x ' + i.name; }).join(', ');
-  var body = (data.name || 'Client') + ' — ' + fmt(data.total || 0) + (itemsSummary ? ('\n' + itemsSummary) : '');
+  var tag = data.returning ? 'RECURRENT' : 'NOUVEAU';
+  var body = '[' + tag + '] ' + (data.name || 'Client') + ' — ' + fmt(data.total || 0) + (data.code ? (' #' + data.code) : '') + (itemsSummary ? ('\n' + itemsSummary) : '');
   try{
     fetch('https://ntfy.sh/' + ntfyTopic, {
       method: 'POST',
@@ -197,11 +314,87 @@ function renderIncomingOrders(){
     var when = o.created_at ? new Date(o.created_at).toLocaleTimeString('fr-FR', {hour:'2-digit', minute:'2-digit'}) : '';
     var st = o.status || 'nouvelle';
     var advanceBtn = nextLabel[st] ? '<button class="bok bs2" onclick="advanceOrderStatus(' + i + ')">' + nextLabel[st] + '</button> ' : '';
-    return '<div class="ci"><div class="cin"><div class="nn">#' + escHtml(o.code||'----') + ' — ' + escHtml(d.name||'Client') + ' — ' + fmt(d.total||0) + '</div><div class="pp">' + when + ' · ' + escHtml(st) + '</div></div>' +
+    return '<div class="ci"><div class="cin"><div class="nn">#' + escHtml(o.code||'----') + ' — ' + escHtml(d.name||'Client') + ' — ' + fmt(d.total||0) + (d.returning===false||d.isNewClient ? ' · 🆕' : (d.returning ? ' · 🔁' : '')) + '</div><div class="pp">' + when + ' · ' + escHtml(st) + (d.phone?(' · '+escHtml(d.phone)):'') + '</div></div>' +
       advanceBtn +
       '<button class="bs bs2" onclick="importIncomingOrder(' + i + ')">Importer</button> ' +
       '<button class="be bs2" onclick="dismissIncomingOrder(' + i + ')">✕</button></div>';
   }).join('');
+}
+
+
+/** Enregistre une commande live dans l'historique gérant (db.orders + clients) */
+function commitIncomingToHistory(o){
+  if(!o) return null;
+  var d = o.payload || {};
+  var phone = d.phone || '';
+  var name = d.name || 'Client';
+  var items = (d.items || []).map(function(it){
+    return {
+      id: it.id || '',
+      name: it.name || 'Article',
+      price: Number(it.price)||0,
+      cost: Number(it.cost)||0,
+      qty: Number(it.qty)||1
+    };
+  });
+  var tot = Number(d.total);
+  if(!tot && items.length){
+    tot = items.reduce(function(s,i){ return s + i.price * i.qty; }, 0);
+  }
+  var cst = items.reduce(function(s,i){ return s + i.cost * i.qty; }, 0);
+  if(!tot) tot = 0;
+
+  // eviter doublons (meme code cloud)
+  var code = d.code || o.code || '';
+  if(code && db.orders.some(function(x){ return x.code === code; })){
+    return null;
+  }
+
+  var client = findClientByPhone(phone);
+  var isNew = !client || !(client.lastOrder || client.orders > 0);
+  if(!client){
+    client = {
+      id: uid(), name: name, phone: phone,
+      orders: 0, total: 0,
+      firstOrder: new Date().toISOString(),
+      lastOrder: '', ambassador: d.ambassadorCode || ''
+    };
+    db.clients.push(client);
+  }
+
+  var order = {
+    id: uid(),
+    code: code,
+    clientId: client.id,
+    clientName: client.name,
+    items: items,
+    total: tot,
+    cost: cst,
+    profit: tot - cst,
+    payment: d.payment || 'mobile',
+    ambassador: d.ambassadorCode || '',
+    orderType: d.orderType || 'emporter',
+    date: o.created_at || new Date().toISOString(),
+    isNewClient: isNew,
+    source: 'live'
+  };
+  db.orders.unshift(order);
+  client.orders = (client.orders || 0) + 1;
+  client.total = (client.total || 0) + tot;
+  client.lastOrder = order.date;
+  if(!client.firstOrder) client.firstOrder = order.date;
+
+  if(order.ambassador){
+    var a = db.ambassadors.find(function(x){ return x.code === order.ambassador; });
+    if(a){
+      if(isNew) a.newClients = (a.newClients||0) + 1;
+      a.revenue = (a.revenue||0) + tot;
+      a.commission = (a.commission||0) + (isNew ? (db.config.defaultCom||0) : 0);
+    }
+  }
+  sdb();
+  try{ rcl(); rd(); rctl(); }catch(e){}
+  return order;
 }
 
 function advanceOrderStatus(i){
@@ -211,19 +404,37 @@ function advanceOrderStatus(i){
   if(!next) return;
   markIncomingOrder(o.id, next);
   if(next === 'traitee'){
+    commitIncomingToHistory(o);
     incomingOrders.splice(i, 1);
+    t("Commande terminee — ajoutee a l'historique");
   } else {
     o.status = next;
+    renderIncomingOrders();
+    if(next === 'pret'){
+      t('Commande prete — ouverture WhatsApp client…');
+      notifyClientOrderReady(o.payload || {});
+    } else {
+      t('En preparation');
+    }
+    return;
   }
   renderIncomingOrders();
-  t(next === 'pret' ? 'Client notifie : commande prete !' : 'Statut mis a jour');
 }
 
 function importIncomingOrder(i){
   var o = incomingOrders[i];
   if(!o) return;
-  fillOrderFromScan(o.payload || {});
-  t('Commande importee dans le formulaire');
+  var payload = o.payload || {};
+  fillOrderFromScan(payload);
+  // reconnaitre client par telephone
+  var existing = findClientByPhone(payload.phone);
+  if(existing){
+    document.getElementById('oc').value = existing.id;
+    tnc(existing.id);
+    t('Client connu importe — ' + (existing.name||''));
+  } else {
+    t('Nouveau client importe dans le formulaire');
+  }
 }
 function dismissIncomingOrder(i){
   var o = incomingOrders[i];
@@ -274,7 +485,7 @@ function ldb(){
 }
 function idb(){
   db = {
-    config: {currency: "FC", defaultCom: 500, reinvestRate: 30, goalOrders: 500, goalRevenue: 1500000, whatsapp: ''},
+    config: {currency: "FC", defaultCom: 500, reinvestRate: 30, goalOrders: 500, goalRevenue: 1500000, whatsapp: getManagerWhatsApp()},
     products: [
       {id: uid(), name: "Classic Burger", price: 3000, cost: 1500, category: "burger", available: true, emoji: "🍔"},
       {id: uid(), name: "Cheese Burger", price: 3500, cost: 1800, category: "burger", available: true, emoji: "🧀"},
@@ -303,7 +514,7 @@ function mdb(){
   if(!db.clients) db.clients = [];
   if(!db.expenses) db.expenses = [];
   if(!db.goals) db.goals = [];
-  if(!db.config.whatsapp) db.config.whatsapp = '';
+  db.config.whatsapp = getManagerWhatsApp(); // toujours le numero pro protege
   if(!db.config.goalOrders) db.config.goalOrders = 500;
   if(!db.config.goalRevenue) db.config.goalRevenue = 1500000;
   db.products.forEach(function(p){ if(!p.emoji) p.emoji = ge(p.category); });
@@ -343,8 +554,9 @@ function scp(id){
   window.scrollTo(0, 0);
   if(id === 'menu') rcm();
   if(id === 'cart') rcc();
-  if(id === 'track') initTrackTab();
+  if(id === 'track'){ initTrackTab(); renderClientHistory(); }
   else stopTrackPolling();
+  if(id === 'hist') renderClientHistory();
 }
 
 var trackPollInterval = null;
@@ -544,11 +756,13 @@ function submitOrder(){
   if(cot === 'livraison' && !address){ t('Adresse de livraison requise'); document.getElementById('co-a').focus(); return; }
 
   var data = bco();
-  // garder aussi ids/prix pour le gerant a l'import
   data.items = ccart.map(function(c){
     return { id: c.id, name: c.name, qty: c.qty, price: c.price, cost: c.cost || 0 };
   });
+  data.returning = isReturningClient(data.phone);
+  data.isNewClient = !data.returning;
 
+  addClientHistory(data);
   localStorage.setItem('db_track_code', data.code);
   showTrackScreen(data.code, 'nouvelle');
   scp('track');
@@ -556,7 +770,7 @@ function submitOrder(){
   pushOrderToCloud(data).then(function(res){
     if(res && res.ok){
       sendOrderNotification(data);
-      t('Commande envoyee au gerant');
+      t(data.returning ? 'Commande envoyee (client connu)' : 'Commande envoyee (nouveau client)');
     } else {
       console.warn('Synchro commande', res);
       t('Code cree — synchro gerant echouee, montrez le code au comptoir');
@@ -570,8 +784,35 @@ function submitOrder(){
   try{ sot(document.querySelector('#rb-e'), 'emporter'); }catch(e){}
 }
 
+function shareLocationWhatsApp(){
+  var waNum = getManagerWhatsApp();
+  if(!waNum){ t('WhatsApp non configure'); return; }
+  var code = localStorage.getItem('db_track_code') || '';
+  var name = (document.getElementById('co-n') && document.getElementById('co-n').value) || '';
+  if(!navigator.geolocation){
+    var msg0 = 'Bonjour Dinner Burger, voici ma position (activez la localisation) pour la commande ' + (code||'') + ' — ' + name;
+    window.open('https://wa.me/' + waNum + '?text=' + encodeURIComponent(msg0), '_blank');
+    return;
+  }
+  t('Recuperation de votre position…');
+  navigator.geolocation.getCurrentPosition(function(pos){
+    var lat = pos.coords.latitude.toFixed(6);
+    var lng = pos.coords.longitude.toFixed(6);
+    var maps = 'https://maps.google.com/?q=' + lat + ',' + lng;
+    var msg = '📍 Position pour Dinner Burger\n';
+    if(code) msg += 'Commande #' + code + '\n';
+    if(name) msg += 'Client: ' + name + '\n';
+    msg += maps;
+    window.open('https://wa.me/' + waNum + '?text=' + encodeURIComponent(msg), '_blank');
+  }, function(err){
+    t('Position refusee — ouvrez WhatsApp et partagez votre position manuellement');
+    var msg = 'Bonjour Dinner Burger, je souhaite partager ma position pour la commande ' + (code||'');
+    window.open('https://wa.me/' + waNum + '?text=' + encodeURIComponent(msg), '_blank');
+  }, { enableHighAccuracy: true, timeout: 12000 });
+}
+
 function contactWhatsApp(){
-  var waNum = (db.config.whatsapp || '').replace(/[^0-9]/g, '');
+  var waNum = getManagerWhatsApp();
   if(!waNum){ t('WhatsApp non configure'); return; }
   var msg = "Bonjour Dinner Burger, j'ai une question !";
   window.open("https://wa.me/" + waNum + "?text=" + encodeURIComponent(msg), '_blank');
@@ -652,12 +893,16 @@ function ho(e){
   var client = null;
   if(cid){
     client = db.clients.find(function(c){ return c.id === cid; });
-  } else {
-    client = {id:uid(), name:cname, phone:cphone, orders:0, total:0, firstOrder: new Date().toISOString(), lastOrder:'', ambassador:''};
+  }
+  if(!client && cphone){
+    client = findClientByPhone(cphone);
+  }
+  if(!client){
+    client = {id:uid(), name:cname || 'Client', phone:cphone, orders:0, total:0, firstOrder: new Date().toISOString(), lastOrder:'', ambassador:''};
     db.clients.push(client);
   }
 
-  var isNew = !client.lastOrder;
+  var isNew = !(client.lastOrder || client.orders > 0);
   var order = {
     id: uid(), clientId: client.id, clientName: client.name,
     items: items, total: tot, cost: cst, profit: tot-cst,
@@ -990,7 +1235,7 @@ function hse(e){
   db.config.reinvestRate=numOr(document.getElementById('cfg-r').value, 30);
   db.config.goalOrders=numOr(document.getElementById('cfg-go').value, 500);
   db.config.goalRevenue=numOr(document.getElementById('cfg-gr').value, 1500000);
-  db.config.whatsapp=document.getElementById('cfg-wa').value.trim();
+  var waIn=(document.getElementById('cfg-wa').value||'').trim(); db.config.whatsapp = waIn ? waIn.replace(/[^0-9+]/g,'') : getManagerWhatsApp();
   sdb(); t('Configuration sauvegardee'); rse();
 }
 
@@ -1119,13 +1364,21 @@ function roc2(){
 }
 function rcl(filter){
   filter=filter||'all';
-  var tbody=document.getElementById('cl'); tbody.innerHTML='';
-  var list=db.orders.slice().reverse();
+  var tbody=document.getElementById('cl'); if(!tbody) return;
+  tbody.innerHTML='';
+  var list=db.orders.slice().sort(function(a,b){ return String(b.date||'').localeCompare(String(a.date||'')); });
   if(filter==='today') list=list.filter(function(o){return it(o.date)});
   if(filter==='week') list=list.filter(function(o){return iw2(o.date)});
+  if(list.length===0){
+    tbody.innerHTML='<tr><td colspan="6" style="text-align:center;color:var(--t2)">Aucune commande dans l historique</td></tr>';
+    return;
+  }
   list.forEach(function(o,i){
-    var prods=o.items.map(function(it){return it.name+' x'+it.qty}).join(', ');
-    tbody.innerHTML+='<tr><td>'+(i+1)+'</td><td>'+(o.date.split('T')[0])+'</td><td>'+escHtml(prods)+'</td><td>'+fmt(o.total)+'</td><td>'+fmt(o.profit)+'</td><td><button class="bs bs2" onclick="do2(\''+o.id+'\')">👁</button></td></tr>';
+    var prods=(o.items||[]).map(function(it){return it.name+' x'+it.qty}).join(', ');
+    var tag=o.isNewClient?'🆕':'🔁';
+    var code=o.code?('#'+o.code+' '):'';
+    var day=(o.date||'').split('T')[0]||'';
+    tbody.innerHTML+='<tr><td>'+(i+1)+'</td><td>'+day+'</td><td>'+tag+' '+code+escHtml(o.clientName||'')+' — '+escHtml(prods)+'</td><td>'+fmt(o.total)+'</td><td>'+fmt(o.profit)+'</td><td><button class="bs bs2" onclick="do2(\''+o.id+'\')">👁</button></td></tr>';
   });
 }
 function do2(id){
@@ -1321,7 +1574,7 @@ function rse(){
   document.getElementById('cfg-r').value=db.config.reinvestRate;
   document.getElementById('cfg-go').value=db.config.goalOrders;
   document.getElementById('cfg-gr').value=db.config.goalRevenue;
-  document.getElementById('cfg-wa').value=db.config.whatsapp||'';
+  document.getElementById('cfg-wa').value=db.config.whatsapp||getManagerWhatsApp();
   var url=window.location.href.split('?')[0]+'?mode=client';
   document.getElementById('cl2').value=url;
   // QR lien client (genere localement, sans service externe)

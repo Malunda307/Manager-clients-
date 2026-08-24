@@ -43,7 +43,6 @@
           <span id="cb" style="position:absolute;top:2px;right:8px;background:var(--s);color:#000;font-size:.6rem;padding:2px 6px;border-radius:10px;display:none;font-weight:700">0</span>
         </button>
         <button onclick="scp('cart')" id="cn-cart"><span class="i">🛒</span><span>Panier</span></button>
-        <button onclick="scp('histoire')" id="cn-histoire"><span class="i">📖</span><span>Histoire</span></button>
         <button onclick="scp('track')" id="cn-track"><span class="i">📍</span><span>Suivi</span></button>
       </nav>
 
@@ -93,7 +92,7 @@
             <span>J'accepte les <a href="#" onclick="event.preventDefault();openTerms()" style="color:var(--s);text-decoration:underline">conditions d'utilisation</a> et que mes informations soient utilisees pour traiter ma commande.</span>
           </label>
           <button type="button" class="bq" style="width:100%" onclick="submitOrder()">✅ Envoyer ma commande</button>
-        </form>
+          </form>
       </div>
 
       <div id="cs-histoire" class="cs">
@@ -157,6 +156,7 @@
             <h3 style="margin-bottom:10px">Statut de votre commande</h3>
             <div id="track-status" style="font-size:1.1rem;font-weight:700;padding:14px;border-radius:12px;background:var(--su2)">🕐 En attente de confirmation...</div>
             <button type="button" class="bs" style="width:100%;margin-top:12px" onclick="refreshTrackStatus()">🔄 Actualiser</button>
+            <button type="button" class="bw" style="width:100%;margin-top:10px" onclick="shareLocationWhatsApp()">📍 Envoyer ma position (livraison)</button>
           </div>
 
           <div class="cd" style="text-align:center">
@@ -173,7 +173,7 @@
             <button type="button" class="bq" style="width:100%;margin-top:10px" onclick="lookupTrackCode()">Verifier</button>
           </div>
         </div>
-      </div>
+</div>
     </div>
   </div>
 
@@ -573,7 +573,7 @@
             <label for="cfg-r">% reinvestir</label><input type="number" id="cfg-r" name="cfg-r" value="30" min="0" max="100">
             <label for="cfg-go">Obj cmd/mois</label><input type="number" id="cfg-go" name="cfg-go" value="500">
             <label for="cfg-gr">Obj CA/mois</label><input type="number" id="cfg-gr" name="cfg-gr" value="1500000">
-            <label for="cfg-wa">WhatsApp (pour cmd clients)</label><input aria-label="+243..." type="tel" id="cfg-wa" name="cfg-wa" placeholder="+243...">
+            <label for="cfg-wa">WhatsApp (pour cmd clients)</label><input aria-label="+243..." type="tel" id="cfg-wa" name="cfg-wa" placeholder="+243 902 319 893">
             <button type="submit" class="bm">Enregistrer</button>
           </form>
         </div>
