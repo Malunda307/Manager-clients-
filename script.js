@@ -397,28 +397,83 @@ function commitIncomingToHistory(o){
   return order;
 }
 
+
+var pendingPickup = null; // { index, order }
+
+function openPickupVerification(i){
+  var o = incomingOrders[i];
+  if(!o) return;
+  pendingPickup = { index: i, order: o };
+  var d = o.payload || {};
+  var meta = document.getElementById('verify-order-meta');
+  if(meta){
+    meta.innerHTML = '<strong>' + escHtml(d.name || 'Client') + '</strong>'
+      + (d.phone ? (' · ' + escHtml(d.phone)) : '')
+      + '<br>Total: ' + fmt(d.total || 0)
+      + (d.code ? (' · Code attendu sur le telephone client') : '');
+  }
+  var inp = document.getElementById('verify-code-input');
+  var err = document.getElementById('verify-error');
+  if(inp){ inp.value = ''; inp.focus(); }
+  if(err) err.style.display = 'none';
+  var m = document.getElementById('moverify');
+  if(m) m.classList.add('a');
+}
+
+function confirmClientPickup(){
+  if(!pendingPickup || !pendingPickup.order){ cm('moverify'); return; }
+  var o = pendingPickup.order;
+  var d = o.payload || {};
+  var expected = String(d.code || o.code || '').replace(/\s/g, '');
+  var given = (document.getElementById('verify-code-input').value || '').trim();
+
+  if(!expected){
+    // pas de code stocke : demander confirmation manuelle
+    if(!confirm('Pas de code enregistre. Confirmer quand meme la recuperation pour ' + (d.name || 'ce client') + ' ?')) return;
+  } else if(given !== expected){
+    var err = document.getElementById('verify-error');
+    if(err){ err.style.display = 'block'; err.innerText = 'Code incorrect — verifie le telephone du client'; }
+    t('Code incorrect');
+    return;
+  }
+
+  markIncomingOrder(o.id, 'traitee');
+  commitIncomingToHistory(o);
+  // retirer de la liste
+  var idx = pendingPickup.index;
+  if(idx >= 0 && incomingOrders[idx] && incomingOrders[idx].id === o.id){
+    incomingOrders.splice(idx, 1);
+  } else {
+    incomingOrders = incomingOrders.filter(function(x){ return x.id !== o.id; });
+  }
+  pendingPickup = null;
+  cm('moverify');
+  renderIncomingOrders();
+  t('Client authentifie — commande dans l historique');
+}
+
+
 function advanceOrderStatus(i){
   var o = incomingOrders[i];
   if(!o) return;
   var next = { nouvelle: 'en_preparation', en_preparation: 'pret', pret: 'traitee' }[o.status || 'nouvelle'];
   if(!next) return;
-  markIncomingOrder(o.id, next);
+
+  // Recuperation : verifier le code client AVANT historique
   if(next === 'traitee'){
-    commitIncomingToHistory(o);
-    incomingOrders.splice(i, 1);
-    t("Commande terminee — ajoutee a l'historique");
-  } else {
-    o.status = next;
-    renderIncomingOrders();
-    if(next === 'pret'){
-      t('Commande prete — ouverture WhatsApp client…');
-      notifyClientOrderReady(o.payload || {});
-    } else {
-      t('En preparation');
-    }
+    openPickupVerification(i);
     return;
   }
+
+  markIncomingOrder(o.id, next);
+  o.status = next;
   renderIncomingOrders();
+  if(next === 'pret'){
+    t('Commande prete — ouverture WhatsApp client…');
+    notifyClientOrderReady(o.payload || {});
+  } else {
+    t('En preparation');
+  }
 }
 
 function importIncomingOrder(i){
@@ -1589,6 +1644,9 @@ function rse(){
 
 // ===== INIT =====
 document.addEventListener('DOMContentLoaded', function(){
+  var vInp = document.getElementById('verify-code-input');
+  if(vInp){ vInp.addEventListener('keydown', function(e){ if(e.key === 'Enter'){ e.preventDefault(); confirmClientPickup(); } }); }
+
   initSupabaseClient();
   ldb();
   if(icm){

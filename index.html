@@ -641,6 +641,20 @@
     </div>
   </div>
 
+  
+  <div class="mo" id="moverify" role="dialog" aria-modal="true" aria-label="Verifier le client" onclick="if(event.target===this)cm('moverify')">
+    <div class="md">
+      <div class="mh2"><h2>🔐 Verifier le client</h2><button class="cl" aria-label="Fermer" onclick="cm('moverify')">✕</button></div>
+      <p style="color:var(--t2);font-size:.9rem;margin-bottom:12px">Avant de valider la recuperation, demande le <strong>code a 4 chiffres</strong> affiche sur le telephone du client.</p>
+      <div id="verify-order-meta" style="margin-bottom:12px;font-size:.9rem"></div>
+      <label for="verify-code-input">Code client</label>
+      <input type="text" id="verify-code-input" inputmode="numeric" maxlength="4" placeholder="Ex: 4821" style="text-align:center;font-size:1.4rem;letter-spacing:6px;font-weight:700">
+      <p id="verify-error" style="color:#f44336;font-size:.85rem;display:none;margin-top:8px">Code incorrect</p>
+      <button type="button" class="bok" style="width:100%;margin-top:14px" onclick="confirmClientPickup()">✅ Confirmer la recuperation</button>
+      <button type="button" class="bs" style="width:100%;margin-top:8px" onclick="cm('moverify')">Annuler</button>
+    </div>
+  </div>
+
   <div class="tst" id="tst"></div>
 
   <script src="script.js" defer></script>
