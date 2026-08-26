@@ -3,6 +3,40 @@
 var up = new URLSearchParams(window.location.search);
 var icm = up.get('mode') === 'client';
 
+// ===== FEEDBACK BOUTON SOLIDE (biais d'attente leger) =====
+// Evite les doubles clics et donne un ressenti "l'action compte".
+function armButton(btn, busyLabel, ms){
+  if(!btn) return true;
+  if(btn.dataset && btn.dataset.busy === '1') return false;
+  if(!btn.dataset) return true;
+  btn.dataset.busy = '1';
+  btn.disabled = true;
+  btn.classList.add('busy');
+  if(busyLabel){
+    btn.dataset.prevHtml = btn.innerHTML;
+    btn.innerHTML = busyLabel;
+  }
+  var wait = typeof ms === 'number' ? ms : 600;
+  setTimeout(function(){
+    btn.dataset.busy = '0';
+    btn.disabled = false;
+    btn.classList.remove('busy');
+    if(btn.dataset.prevHtml != null){
+      btn.innerHTML = btn.dataset.prevHtml;
+      delete btn.dataset.prevHtml;
+    }
+  }, wait);
+  return true;
+}
+function findActionButton(fallbackSelector){
+  var el = (typeof event !== 'undefined' && event && event.target) ? event.target : null;
+  if(el && el.closest) el = el.closest('button');
+  if(el && el.tagName === 'BUTTON') return el;
+  if(fallbackSelector) return document.querySelector(fallbackSelector);
+  return null;
+}
+
+
 // ===== SUPABASE (commandes en direct, client -> gerant) =====
 // IMPORTANT : remplace ces 2 valeurs par celles de TON projet Supabase.
 // Va sur https://supabase.com -> New project -> Project Settings -> API
@@ -287,6 +321,8 @@ function adminLogin(e){
   var email = document.getElementById('admin-email-input').value.trim();
   var pass = document.getElementById('admin-pass-input').value;
   if(!sbReady){ t('Supabase non configure'); return; }
+  var btn = findActionButton('#incoming-login .bm, #incoming-login button[type="submit"]');
+  armButton(btn, '⏳ Connexion…', 1200);
   sbClient.auth.signInWithPassword({ email: email, password: pass }).then(function(res){
     if(res.error){ t('Connexion echouee : verifiez vos identifiants'); return; }
     t('Connecte !');
@@ -428,7 +464,6 @@ function confirmClientPickup(){
   var given = (document.getElementById('verify-code-input').value || '').trim();
 
   if(!expected){
-    // pas de code stocke : demander confirmation manuelle
     if(!confirm('Pas de code enregistre. Confirmer quand meme la recuperation pour ' + (d.name || 'ce client') + ' ?')) return;
   } else if(given !== expected){
     var err = document.getElementById('verify-error');
@@ -436,6 +471,9 @@ function confirmClientPickup(){
     t('Code incorrect');
     return;
   }
+
+  var btn = findActionButton('#moverify .bok');
+  if(!armButton(btn, '⏳ Verification…', 700)) return;
 
   markIncomingOrder(o.id, 'traitee');
   commitIncomingToHistory(o);
@@ -464,6 +502,9 @@ function advanceOrderStatus(i){
     openPickupVerification(i);
     return;
   }
+
+  var btn = findActionButton('#incoming-orders .bok');
+  if(!armButton(btn, '⏳ …', 500)) return;
 
   markIncomingOrder(o.id, next);
   o.status = next;
@@ -810,6 +851,9 @@ function submitOrder(){
   if(!document.getElementById('co-consent').checked){ t("Merci d'accepter les conditions d'utilisation"); return; }
   if(cot === 'livraison' && !address){ t('Adresse de livraison requise'); document.getElementById('co-a').focus(); return; }
 
+  var btn = findActionButton('#cof .bq, #cof button.bq');
+  if(!armButton(btn, '⏳ Envoi en cours…', 900)) return;
+
   var data = bco();
   data.items = ccart.map(function(c){
     return { id: c.id, name: c.name, qty: c.qty, price: c.price, cost: c.cost || 0 };
@@ -944,6 +988,9 @@ function ho(e){
     cst += prod.cost * q;
   }
   if(items.length===0){ t('Ajoutez au moins un produit'); return; }
+
+  var btn = findActionButton('#of .bm, #of button[type="submit"]');
+  if(!armButton(btn, '⏳ Enregistrement…', 700)) return;
 
   var client = null;
   if(cid){
@@ -1162,6 +1209,9 @@ function removePhoto(){
 
 function hp(e){
   e.preventDefault();
+  var _hpBtn = findActionButton('#s-menu .bm, form#pf .bm, #s-menu button[type="submit"]');
+  // lock plus bas apres validation champs
+
   var id=document.getElementById('pid').value;
   var name=document.getElementById('pn').value.trim();
   var cat=document.getElementById('pc').value;
@@ -1169,7 +1219,9 @@ function hp(e){
   var cost=parseFloat(document.getElementById('pco').value)||0;
   var av=document.getElementById('pav').checked;
   if(!name){t('Nom requis');return;}
-  if(id){
+  
+  if(!armButton(findActionButton('#s-menu .bm'), '⏳ Sauvegarde…', 600)) return;
+if(id){
     var p=db.products.find(function(x){return x.id===id});
     if(p){
       p.name=name;p.category=cat;p.price=price;p.cost=cost;p.available=av;

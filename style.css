@@ -142,3 +142,15 @@ input[type="range"]{width:100%;accent-color:var(--p);height:6px;border-radius:3p
   .mn button{font-size:.75rem}
   .sc,.cs{padding:25px}
 }
+
+/* Feedback bouton solide (anti double-clic + ressenti) */
+button.busy, .bq.busy, .bm.busy, .bok.busy {
+  opacity: 0.75;
+  pointer-events: none;
+  transform: scale(0.98);
+  filter: saturate(0.9);
+  transition: opacity .2s, transform .15s;
+}
+button:not(.busy) {
+  transition: transform .12s ease, opacity .2s;
+}
