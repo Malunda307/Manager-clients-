@@ -6,18 +6,28 @@ var icm = up.get('mode') === 'client';
 // ===== FEEDBACK BOUTON SOLIDE (biais d'attente leger) =====
 // Evite les doubles clics et donne un ressenti "l'action compte".
 function armButton(btn, busyLabel, ms){
-  if(!btn) return true;
+  // Si pas de bouton DOM, on bloque quand meme globalement 3–4s
+  var wait = typeof ms === 'number' ? ms : 3500;
+  if(!btn){
+    if(window.__dbBtnLock) return false;
+    window.__dbBtnLock = true;
+    setTimeout(function(){ window.__dbBtnLock = false; }, wait);
+    return true;
+  }
   if(btn.dataset && btn.dataset.busy === '1') return false;
-  if(!btn.dataset) return true;
+  if(window.__dbBtnLock) return false;
+  window.__dbBtnLock = true;
   btn.dataset.busy = '1';
   btn.disabled = true;
   btn.classList.add('busy');
   if(busyLabel){
     btn.dataset.prevHtml = btn.innerHTML;
-    btn.innerHTML = busyLabel;
+    btn.textContent = busyLabel.replace(/⏳\s*/,'');
+    // garder emoji via textContent simple
+    btn.textContent = busyLabel;
   }
-  var wait = typeof ms === 'number' ? ms : 600;
   setTimeout(function(){
+    window.__dbBtnLock = false;
     btn.dataset.busy = '0';
     btn.disabled = false;
     btn.classList.remove('busy');
@@ -29,10 +39,26 @@ function armButton(btn, busyLabel, ms){
   return true;
 }
 function findActionButton(fallbackSelector){
-  var el = (typeof event !== 'undefined' && event && event.target) ? event.target : null;
-  if(el && el.closest) el = el.closest('button');
+  var el = null;
+  try {
+    if(typeof event !== 'undefined' && event){
+      el = event.target || event.srcElement;
+    }
+  } catch(e) {}
+  if(el && el.nodeType === 3) el = el.parentElement; // text node
+  if(el && el.closest){
+    var b = el.closest('button');
+    if(b) return b;
+  }
   if(el && el.tagName === 'BUTTON') return el;
-  if(fallbackSelector) return document.querySelector(fallbackSelector);
+  if(fallbackSelector){
+    var list = document.querySelectorAll(fallbackSelector);
+    if(list && list.length) return list[0];
+  }
+  // dernier recours : bouton actif
+  if(document.activeElement && document.activeElement.tagName === 'BUTTON'){
+    return document.activeElement;
+  }
   return null;
 }
 
@@ -322,7 +348,7 @@ function adminLogin(e){
   var pass = document.getElementById('admin-pass-input').value;
   if(!sbReady){ t('Supabase non configure'); return; }
   var btn = findActionButton('#incoming-login .bm, #incoming-login button[type="submit"]');
-  armButton(btn, '⏳ Connexion…', 1200);
+  armButton(btn, '⏳ Connexion…', 3500);
   sbClient.auth.signInWithPassword({ email: email, password: pass }).then(function(res){
     if(res.error){ t('Connexion echouee : verifiez vos identifiants'); return; }
     t('Connecte !');
@@ -473,7 +499,7 @@ function confirmClientPickup(){
   }
 
   var btn = findActionButton('#moverify .bok');
-  if(!armButton(btn, '⏳ Verification…', 700)) return;
+  if(!armButton(btn, '⏳ Verification…', 3500)) return;
 
   markIncomingOrder(o.id, 'traitee');
   commitIncomingToHistory(o);
@@ -504,7 +530,7 @@ function advanceOrderStatus(i){
   }
 
   var btn = findActionButton('#incoming-orders .bok');
-  if(!armButton(btn, '⏳ …', 500)) return;
+  if(!armButton(btn, '⏳ Un instant…', 3000)) return;
 
   markIncomingOrder(o.id, next);
   o.status = next;
@@ -852,7 +878,7 @@ function submitOrder(){
   if(cot === 'livraison' && !address){ t('Adresse de livraison requise'); document.getElementById('co-a').focus(); return; }
 
   var btn = findActionButton('#cof .bq, #cof button.bq');
-  if(!armButton(btn, '⏳ Envoi en cours…', 900)) return;
+  if(!armButton(btn, '⏳ Envoi en cours…', 3500)) return;
 
   var data = bco();
   data.items = ccart.map(function(c){
@@ -990,7 +1016,7 @@ function ho(e){
   if(items.length===0){ t('Ajoutez au moins un produit'); return; }
 
   var btn = findActionButton('#of .bm, #of button[type="submit"]');
-  if(!armButton(btn, '⏳ Enregistrement…', 700)) return;
+  if(!armButton(btn, '⏳ Enregistrement…', 3500)) return;
 
   var client = null;
   if(cid){
@@ -1220,7 +1246,7 @@ function hp(e){
   var av=document.getElementById('pav').checked;
   if(!name){t('Nom requis');return;}
   
-  if(!armButton(findActionButton('#s-menu .bm'), '⏳ Sauvegarde…', 600)) return;
+  if(!armButton(findActionButton('#s-menu .bm'), '⏳ Sauvegarde…', 3500)) return;
 if(id){
     var p=db.products.find(function(x){return x.id===id});
     if(p){

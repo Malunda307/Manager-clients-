@@ -143,13 +143,30 @@ input[type="range"]{width:100%;accent-color:var(--p);height:6px;border-radius:3p
   .sc,.cs{padding:25px}
 }
 
-/* Feedback bouton solide (anti double-clic + ressenti) */
+/* Feedback bouton solide (3–4 s) */
 button.busy, .bq.busy, .bm.busy, .bok.busy {
-  opacity: 0.75;
-  pointer-events: none;
-  transform: scale(0.98);
-  filter: saturate(0.9);
-  transition: opacity .2s, transform .15s;
+  opacity: 0.85;
+  pointer-events: none !important;
+  transform: scale(0.97);
+  filter: saturate(0.85);
+  transition: opacity .25s, transform .2s;
+  position: relative;
+  letter-spacing: 0.02em;
+}
+button.busy::after {
+  content: '';
+  display: inline-block;
+  width: 0.9em;
+  height: 0.9em;
+  margin-left: 8px;
+  border: 2px solid rgba(255,255,255,0.35);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: dbspin 0.7s linear infinite;
+  vertical-align: -0.15em;
+}
+@keyframes dbspin {
+  to { transform: rotate(360deg); }
 }
 button:not(.busy) {
   transition: transform .12s ease, opacity .2s;
