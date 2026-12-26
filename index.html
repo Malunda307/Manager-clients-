@@ -51,12 +51,13 @@
           <h2 style="font-size:1.1rem;margin-bottom:4px">Notre Menu</h2>
           <p style="color:var(--t2);font-size:.85rem">Frais, rapide et delicieux</p>
         </div>
-        <div class="fb" id="ccf">
-          <button class="a" onclick="fcm('all',this)">Tout</button>
-          <button onclick="fcm('burger',this)">Burgers</button>
-          <button onclick="fcm('drink',this)">Boissons</button>
-          <button onclick="fcm('fries',this)">Frites</button>
-          <button onclick="fcm('other',this)">Autres</button>
+        <div class="segmented" id="categoryFilters">
+          <div class="segmented-indicator" id="catIndicator"></div>
+          <button class="segment active" onclick="fcm('all',this)" data-index="0">Tout</button>
+          <button class="segment" onclick="fcm('burger',this)" data-index="1">Burgers</button>
+          <button class="segment" onclick="fcm('drink',this)" data-index="2">Boissons</button>
+          <button class="segment" onclick="fcm('fries',this)" data-index="3">Frites</button>
+          <button class="segment" onclick="fcm('other',this)" data-index="4">Autres</button>
         </div>
         <div class="pg" id="cp"></div>
       </div>
@@ -91,7 +92,13 @@
             <input type="checkbox" id="co-consent" name="co-consent" required style="width:auto;margin-top:3px">
             <span>J'accepte les <a href="#" onclick="event.preventDefault();openTerms()" style="color:var(--s);text-decoration:underline">conditions d'utilisation</a> et que mes informations soient utilisees pour traiter ma commande.</span>
           </label>
-          <button type="button" class="bq" style="width:100%" onclick="submitOrder()">✅ Envoyer ma commande</button>
+          <button type="button" class="morph-btn" style="width:100%" id="submitOrderBtn" onclick="submitOrder()">
+            <span class="label">✅ Envoyer ma commande</span>
+            <span class="spinner"></span>
+            <span class="check">
+              <svg viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></svg>
+            </span>
+          </button>
           </form>
       </div>
 
