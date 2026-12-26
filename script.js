@@ -767,9 +767,17 @@ function lookupTrackCode(){
 
 function fcm(cat, btn){
   ccf = cat;
-  document.querySelectorAll('#ccf button').forEach(function(b){ b.classList.remove('a'); });
-  if(btn) btn.classList.add('a');
+  document.querySelectorAll('#categoryFilters .segment').forEach(function(b){ b.classList.remove('active'); });
+  if(btn) btn.classList.add('active');
+  updateCatIndicator(btn);
   rcm();
+}
+
+function updateCatIndicator(btn){
+  var indicator = document.getElementById('catIndicator');
+  if(!indicator || !btn) return;
+  indicator.style.width = btn.offsetWidth + 'px';
+  indicator.style.transform = 'translateX(' + (btn.offsetLeft - 4) + 'px)';
 }
 
 function rcm(){
@@ -877,8 +885,9 @@ function submitOrder(){
   if(!document.getElementById('co-consent').checked){ t("Merci d'accepter les conditions d'utilisation"); return; }
   if(cot === 'livraison' && !address){ t('Adresse de livraison requise'); document.getElementById('co-a').focus(); return; }
 
-  var btn = findActionButton('#cof .bq, #cof button.bq');
-  if(!armButton(btn, '⏳ Envoi en cours…', 3500)) return;
+  var morphBtn = document.getElementById('submitOrderBtn');
+  if(morphBtn && (morphBtn.classList.contains('loading') || morphBtn.classList.contains('success'))) return;
+  if(morphBtn) morphBtn.classList.add('loading');
 
   var data = bco();
   data.items = ccart.map(function(c){
@@ -893,12 +902,23 @@ function submitOrder(){
   scp('track');
 
   pushOrderToCloud(data).then(function(res){
+    if(morphBtn){
+      morphBtn.classList.remove('loading');
+      morphBtn.classList.add('success');
+      setTimeout(function(){
+        morphBtn.classList.remove('success');
+      }, 2000);
+    }
     if(res && res.ok){
       sendOrderNotification(data);
       t(data.returning ? 'Commande envoyee (client connu)' : 'Commande envoyee (nouveau client)');
     } else {
       console.warn('Synchro commande', res);
       t('Code cree — synchro gerant echouee, montrez le code au comptoir');
+    }
+  }).catch(function(){
+    if(morphBtn){
+      morphBtn.classList.remove('loading');
     }
   });
 
@@ -1724,6 +1744,12 @@ function rse(){
 document.addEventListener('DOMContentLoaded', function(){
   var vInp = document.getElementById('verify-code-input');
   if(vInp){ vInp.addEventListener('keydown', function(e){ if(e.key === 'Enter'){ e.preventDefault(); confirmClientPickup(); } }); }
+
+  // Initialize category segmented control indicator
+  setTimeout(function(){
+    var firstSegment = document.querySelector('#categoryFilters .segment.active');
+    if(firstSegment) updateCatIndicator(firstSegment);
+  }, 100);
 
   initSupabaseClient();
   ldb();
